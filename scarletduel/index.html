@@ -1,4 +1,3 @@
-<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -37,8 +36,7 @@ let state="menu",cpu=false,muted=false,p,turn,round,timeLeft,card,self,ball,drag
 let cnv,titleTaps=0,hintTaps=0,goalDrag=null,goalDragOffset=0,activeTouchPointer=null,inputX=0,inputY=0;
 function setup(){
   cnv=createCanvas(W,H);textFont("Georgia");
-  const isIPad = !!(navigator.userAgent.match(/(iPad)/) || (navigator.platform === "MacIntel" && typeof navigator.standalone !== "undefined"));
-  setMobile(isIPad||/android|iphone|ipod/i.test(navigator.userAgent)||navigator.maxTouchPoints>0||matchMedia("(pointer: coarse)").matches);
+  setMobile(false);
   cnv.elt.addEventListener("pointerdown",handleTouchDown,{passive:false});
   cnv.elt.addEventListener("pointermove",handleTouchMove,{passive:false});
   cnv.elt.addEventListener("pointerup",handleTouchUp,{passive:false});
@@ -426,6 +424,7 @@ function mouseDragged(){handleMove(mouseX,mouseY);}
 function mouseReleased(){handleRelease(mouseX,mouseY);}
 function handleTouchDown(event){
   if(event.pointerType==="mouse")return;
+  if(!hack.mobile)setMobile(true);
   event.preventDefault();
   if(activeTouchPointer!==null)return;
   activeTouchPointer=event.pointerId;
