@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Scarlet Duel</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.4/p5.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.4/addons/p5.sound.min.js"></script>
+<style>
+html,body{margin:0;height:100%;background:#17232e;display:flex;align-items:center;justify-content:center}
+canvas{width:min(100vw,160vh)!important;height:auto!important;touch-action:none;user-select:none}
+</style>
+</head>
+<body>
+<script>
+  
+  //this code is a mess
+const W=800,H=500,GY=420,ROUND=300000;
+let G=0.35,dbg=false,secret=false,typed="",hack={};
+const NAMES=["Dimmesdale","Chillingworth"];
+  // our quotes ending depends on  who it is
+const HARM=[
+ "“All his strength and energy—all his vital and intellectual force—seemed at once to desert him…” (177).",
+ "“His nerve seemed absolutely destroyed. His moral force was abased into more than childish weakness” (109)."];
+const HEAL=[
+ "“Pearl kissed his lips. A spell was broken. The great scene of grief, in which the wild infant bore a part, had developed all her sympathies; and as her tears fell upon her father’s cheek, they were the pledge that she would grow up amid human joy and sorrow, nor for ever do battle with the world, but be a woman in it” (175).",
+ "“Pearl, that wild and flighty little elf, stole softly towards him, and taking his hand in the grasp of both her own, laid her cheek against it…” (79)."];
+const BEQUEST="“Leaving this discussion apart, we have a matter of business to communicate to the reader. At old Roger Chillingworth’s decease, (which took place within the year,) and by his last will and testament, of which Governor Bellingham and the Reverend Mr. Wilson were executors, he bequeathed a very considerable amount of property, both here and in England, to little Pearl, the daughter of Hester Prynne” (177-178).";
+const END=[
+ "“People of New England!’ cried he, with a voice that rose over them, high, solemn, and majestic,—yet had always a tremor through it, and sometimes a shriek, struggling up out of a fathomless depth of remorse and woe,—’ye, that have loved me!—ye, that have deemed me holy!—behold me here, the one sinner of the world! At last!—at last!—I stand upon the spot where, seven years since, I should have stood; here, with this woman, whose arm, more than the little strength wherewith I have crept hitherward, sustains me, at this dreadful moment, from grovelling down upon my face! Lo, the scarlet letter which Hester wears! Ye have all shuddered at it! Wherever her walk hath been,—wherever, so miserably burdened, she may have hoped to find repose,—it hath cast a lurid gleam of awe and horrible repugnance round about her. But there stood one in the midst of you, at whose brand of sin and infamy ye have not shuddered!’” (174).",
+ "“Nothing was more remarkable than the change which took place, almost immediately after Mr. Dimmesdale’s death, in the appearance and demeanor of the old man known as Roger Chillingworth. All his strength and energy—all his vital and intellectual force—seemed at once to desert him; insomuch that he positively withered up, shrivelled away, and almost vanished from mortal sight, like an uprooted weed that lies wilting in the sun. This unhappy man had made the very principle of his life to consist in the pursuit and systematic exercise of revenge; and when, by its completest triumph and consummation, that evil principle was left with no further material to support it, when, in short, there was no more Devil’s work on earth for him to do, it only remained for the unhumanized mortal to betake himself whither his Master would find him tasks enough, and pay him his wages duly. But, to all these shadowy beings, so long our near acquaintances,—as well Roger Chillingworth as his companions,—we would fain be merciful. It is a curious subject of observation and inquiry, whether hatred and love be not the same thing at bottom. Each, in its utmost development, supposes a high degree of intimacy and heart-knowledge; each renders one individual dependent for the food of his affections and spiritual life upon another; each leaves the passionate lover, or the no less passionate hater, forlorn and desolate by the withdrawal of his subject. Philosophically considered, therefore, the two passions seem essentially the same, except that one happens to be seen in a celestial radiance, and the other in a dusky and lurid glow. In the spiritual world, the old physician and the minister—mutual victims as they have been—may, unawares, have found their earthly stock of hatred and antipathy transmuted into golden love” "];
+
+  //  the variables in general
+let state="menu",cpu=false,muted=false,p,turn,round,timeLeft,card,self,ball,drag,lob,wait,buttons=[],note="",pages,page,winner,endStart,osc;
+
+let cnv,titleTaps=0,hintTaps=0;
+function setup(){
+  cnv=createCanvas(W,H);textFont("Georgia");
+  // device detection, mmobile devices get our WIP mobile mode, but I need to fix the function specifically for dragging and tapping the ball and whatnot
+  setMobile(/android|iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1));
+
+}
+function setMobile(on){
+  hack.mobile=on;
+  const h=on?660:H; // extra control bar below the game on mobile (same thing we did on empire war)
+  resizeCanvas(W,h);
+  cnv.elt.style.setProperty("width",`min(100vw,${100*W/h}vh)`,"important");
+  
+}
+
+function collidePointRect(px,py,x,y,w,h){return px>=x&&px<=x+w&&py>=y&&py<=y+h;}
+
+function sound(a,b,dur,type="triangle"){
+  if(muted||!osc)return;
+  osc.setType(type);osc.freq(a);osc.freq(b,dur); // this uses our provided amp frequencies to provide audio through the oscillator thingies
+  osc.amp(0.18,0.01);osc.amp(0,0.05,dur);
+}
+function initAudio(){
+  if(osc)return; // uses kinda MIDI style audio
+  try{userStartAudio();osc=new p5.Oscillator("triangle");osc.amp(0);osc.start();}catch(e){}
+}
+
+function startGame(vsCpu){
+  cpu=vsCpu;round=1;turn=0;timeLeft=ROUND;note="";
+  p=[{hp:100,goals:0,gy:250,x:130},{hp:100,goals:0,gy:250,x:670}];
+  nextCard();state="aim"; // this is the cpu mode using our algorithm
+}
+function nextCard(){
+  const heal=random()<0.1; // the amount of healing against our harming, you can adjust this in here
+  card={heal,text:random(heal?HEAL:HARM)}; // this is basically our txt with the quotes
+  self=false;ball=null;drag=null;wait=40; //
+}
+const launchX=i=>i?600:200;
+const bodyX=i=>p[i].x;
+const goalX=i=>i?725:15;
+
+function beginTurn(){
+  turn=1-turn;nextCard();
+  if(round===2){lob=0;state="catch";}else state="aim";
+}
+function apply(i,amount){
+  if(!card.heal){if(hack.god)amount=0;else if(hack.ohko)amount=100;}
+  p[i].hp=constrain(p[i].hp+(card.heal?amount:-amount),0,100);
+  note=NAMES[i]+(card.heal?" regains ":" loses ")+amount+" health";
+  if(card.heal)sound(440,880,0.35,"sine");else sound(220,70,0.3,"sawtooth");
+}
+function resolve(){
+  ball=null;
+  if(p[0].hp<=0||p[1].hp<=0)return finish();
+  state="msg";wait=80;
+}
+function afterShot(){
+  if(round===1&&(timeLeft<=0||min(p[0].hp,p[1].hp)<=50))state="banner";
+  else if(round===2&&timeLeft<=0&&p[0].hp!==p[1].hp)finish();
+  else beginTurn();
+}
+function startRound2(){ // checks the health of players to start the 2nd round
+  round=2;timeLeft=ROUND;note="";
+  for(const q of p)q.hp=min(100,q.hp+20);
+  beginTurn();
+}
+function finish(){
+  winner=p[0].hp>p[1].hp?0:p[1].hp>p[0].hp?1:p[0].goals>=p[1].goals?0:1;
+  pages=[];
+  for(const t of winner===0?[END[0]]:[END[1],BEQUEST]){
+    const w=t.split(" ");
+    for(let i=0;i<w.length;i+=55)pages.push(w.slice(i,i+55).join(" "));
+  }
+  page=0;state="end";endStart=millis();
+  sound(1100,180,1.3,"square"); // death sound for the loser
+}
+
+function launch(vx,vy){
+  ball={x:launchX(turn),y:330,vx,vy,trail:[]};
+  state="fly";sound(180,620,0.2);
+}
+function solve(i,goal,T){
+  const tx=goal?goalX(i)+30:bodyX(i),ty=goal?p[i].gy+45:365;
+  return {x:(tx-launchX(turn))/T,y:(ty-330-G*T*(T+1)/2)/T};
+}
+  // the built in algorithm does it here
+function cpuAct(){
+  self=card.heal;
+  const i=self?turn:1-turn,T=self?48:56;
+  const goal=round===1&&random()<0.5;
+  const v=solve(i,goal,T);
+  launch(v.x+random(-0.5,0.5),v.y+random(-0.5,0.5));
+}
+
+// d-pad positions: left, right, up, down (for mobile only i think)
+function pad(i){
+  const x=i?578:16;
+  return [[x,555],[x+140,555],[x+70,505],[x+70,595]];
+}
+function held([x,y]){
+  const on=(a,b)=>collidePointRect(a,b,x,y,66,50);
+  return mouseIsPressed&&!drag&&on(mouseX,mouseY)||touches.some(t=>on(t.x,t.y));
+}
+// both players can move at any time, on either turn
+function movePlayers(){
+  const keys=[[65,68,87,83],[37,39,38,40]];
+  for(let i=0;i<2;i++){
+    let dx=0,dy=0;
+    if(cpu&&i===1){
+      if(state==="fly"&&turn===0){
+        dx=(ball.x<p[1].x?1:-1)*(card.heal?-0.7:0.7);
+        dy=ball.y<p[1].gy+45?0.8:-0.8;
+      }
+    }else{
+      const down=k=>keyIsDown(keys[i][k])||hack.mobile&&held(pad(i)[k]);
+      dx=down(1)-down(0);dy=down(3)-down(2);
+    }
+    p[i].x=constrain(p[i].x+dx*1.3,i?625:95,i?705:175);
+    if(round===1)p[i].gy=constrain(p[i].gy+dy*1.8,180,320);
+  }
+}
+
+function update(){
+  if(["aim","fly","catch","msg"].includes(state))movePlayers();
+  if(["aim","fly","catch"].includes(state)){if(!hack.freeze)timeLeft=max(0,timeLeft-deltaTime);}
+  const isCpu=cpu&&turn===1;
+  if(state==="aim"&&isCpu&&--wait<0)cpuAct();
+  else if(state==="msg"&&--wait<0)afterShot();
+  else if(state==="catch"){
+    lob+=1/100;
+    if(isCpu&&lob>=1){
+      if(random()<0.8){state="aim";wait=30;}else{apply(turn,15);resolve();}
+    }else if(lob>1.25){apply(turn,15);resolve();}
+  }else if(state==="fly"){
+    ball.vy+=G;ball.x+=ball.vx;ball.y+=ball.vy;
+    ball.trail.push([ball.x,ball.y]);if(ball.trail.length>14)ball.trail.shift();
+    for(let i=0;i<2;i++){
+      if(round===1&&collidePointRect(ball.x,ball.y,goalX(i),p[i].gy,60,90)){
+        if(i!==turn)p[turn].goals++;
+        apply(i,15);note="Goal! "+note;return resolve();
+      }
+      if(collidePointRect(ball.x,ball.y,bodyX(i)-20,312,40,108)){apply(i,round===1?10:15);return resolve();}
+    }
+    if(ball.y>GY||ball.x<0||ball.x>W){note="The quote misses";sound(150,100,0.15);resolve();}
+  }
+}
+
+function lobPos(){
+  const t=min(lob,1.25);
+  return [lerp(launchX(1-turn),launchX(turn),t),330-sin(t*PI*0.85)*190];
+}
+
+function btn(label,x,y,w,h,fn,on){
+  const hover=collidePointRect(mouseX,mouseY,x,y,w,h);
+  stroke("#2b2118");strokeWeight(2);fill(on?"#a8202c":hover?"#fff2cf":"#f5e3b3");rect(x,y,w,h,8);
+  noStroke();fill(on?255:"#2b2118");textSize(15);textAlign(CENTER,CENTER);text(label,x+w/2,y+h/2);
+  buttons.push({x,y,w,h,fn});
+}
+function label(t,x,y,s,c="#2b2118",a=CENTER){noStroke();fill(c);textSize(s);textAlign(a,CENTER);text(t,x,y);}
+
+function scenery(){
+  background(hack.disco?color(128+127*sin(frameCount/15),150,128+127*cos(frameCount/15)):round===2&&state!=="menu"?"#e7936a":"#7fbbe8");
+  noStroke();fill("#ffe27a");circle(400,150,70);
+  fill("#5f8f5a");ellipse(160,430,460,170);ellipse(650,440,520,200);
+  fill("#6b4f36");rect(340,350,120,70);
+  for(let x=345;x<460;x+=36)rect(x,290,8,60);
+  rect(340,290,120,8);
+  fill("#b59a6a");rect(0,GY,W,height-GY);
+}
+function figure(x,y,col,s=1,tilt=0,letter=false){
+  push();translate(x,y);rotate(tilt);scale(s);
+  stroke(col);strokeWeight(5);
+  line(0,-70,0,-30);line(0,-30,-14,0);line(0,-30,14,0);line(0,-60,-17,-42);line(0,-60,17,-42);
+  fill("#f1cfa8");strokeWeight(3);circle(0,-86,hack.heads?62:30);
+  if(letter){noStroke();fill("#c4101f");textSize(22);textAlign(CENTER,CENTER);textStyle(BOLD);text("A",0,-52);textStyle(NORMAL);}
+  pop();
+}
+function orb(x,y){
+  stroke("#2b2118");strokeWeight(2);fill(card.heal?"#3f9e5a":"#a8202c");circle(x,y,28);
+  label("“",x,y+7,30,"#fff");
+}
+
+function drawGame(){
+  for(let i=0;i<2;i++){
+    if(round===1){
+      const x=goalX(i),y=p[i].gy;
+      stroke(255,180);strokeWeight(1);
+      for(let k=10;k<60;k+=10)line(x+k,y,x+k,y+90);
+      for(let k=15;k<90;k+=15)line(x,y+k,x+60,y+k);
+      noFill();stroke(255);strokeWeight(5);rect(x,y,60,90);
+      stroke("#6b4f36");line(x+30,y+90,x+30,GY);
+    }
+    figure(bodyX(i),GY,i?"#3d3a36":"#111a3a");
+    stroke("#4a3220");strokeWeight(7);line(launchX(i),GY,launchX(i),352);
+    line(launchX(i),352,launchX(i)-14,328);line(launchX(i),352,launchX(i)+14,328);
+    const x=i?520:20;
+    stroke("#2b2118");strokeWeight(2);fill("#f5e3b3");rect(x,12,260,54,8);
+    label(NAMES[i]+(cpu&&i?" (CPU)":""),x+10,28,16,"#2b2118",LEFT);
+    if(round===1)label("Goals "+p[i].goals,x+250,28,14,"#2b2118",RIGHT);
+    noStroke();fill("#d8c492");rect(x+10,44,200,12,6);
+    fill("#a8202c");rect(x+10,44,p[i].hp*2,12,6);
+    label(p[i].hp,x+236,50,14);
+  }
+  if(hack.boxes){
+    noFill();stroke("#ff00ff");strokeWeight(2);
+    for(let i=0;i<2;i++){rect(bodyX(i)-20,312,40,108);if(round===1)rect(goalX(i),p[i].gy,60,90);}
+  }
+  const s=ceil(timeLeft/1000);
+  label("Round "+round,400,24,18);
+  label(floor(s/60)+":"+nf(s%60,2),400,50,24);
+
+  const mine=!(cpu&&turn===1);
+  if(state!=="msg"){
+    stroke(card.heal?"#3f9e5a":"#a8202c");strokeWeight(3);fill(255,248,230);rect(150,76,500,96,8);
+    noStroke();fill("#2b2118");textAlign(CENTER,CENTER);textSize(card.text.length>180?11:15);
+    text(card.text,162,80,476,66);
+    label(NAMES[turn]+"’s turn: "+(card.heal?"healing quote":"wounding quote"),400,158,13,card.heal?"#256b3a":"#a8202c");
+  }else label(note,400,200,26);
+
+  if(state==="aim"&&mine){
+    orb(launchX(turn),330);
+    btn("Aim at rival",250,440,130,40,()=>self=false,!self);
+    btn("Aim at self",390,440,130,40,()=>self=true,self);
+    label(self?"Drag toward your rival to lob it back onto yourself":"Drag away from your target, then release",400,190,14);
+    if(drag){
+      const v=aimVel();let x=launchX(turn),y=330,vy=v.y;
+      noStroke();fill(255);
+      for(let i=1;i<=30;i++){vy+=G;x+=v.x;y+=vy;if(i%3===0)circle(x,y,6);}
+    }
+  }
+  if(state==="catch"){
+    const x=launchX(turn);
+    noFill();stroke(255);strokeWeight(3);rect(x-45,285,90,90,10);
+    orb(...lobPos());
+    if(mine)label("Tap the quote inside the box to catch it",400,190,15);
+  }
+  if(ball){
+    noStroke();ball.trail.forEach((t,i)=>{fill(255,i*12);circle(t[0],t[1],i);});
+    orb(ball.x,ball.y);
+  }
+  if(hack.mobile)for(let i=0;i<(cpu?1:2);i++){
+    for(const [k,[x,y]] of pad(i).entries())
+      if(k<2||round===1)btn("◀▶▲▼"[k],x,y,66,50,()=>{});
+    label(NAMES[i],i?681:119,650,13);
+  }
+  btn(muted?"Sound off":"Sound on",700,74,80,30,()=>muted=!muted); // the thing found on mobile devices
+}
+
+function drawEnd(){
+  const t=(millis()-endStart)/1000,fall=constrain(t-2,0,1);
+  label(NAMES[winner]+" loses the will to live",400,30,28); //  although internally in the code they win, the reality is that they have lost their will to survive
+  figure(400,GY,"#7a2431",1,0,true); // hester
+  figure(448,GY,"#c4101f",0.6); // pearl
+  figure(340-fall*20,GY,"#111a3a",1,-fall*HALF_PI); // dimmesdale dies
+  const walk=constrain((t-3)/5,0,1);
+  if(winner===0)figure(620+walk*140,GY,"#3d3a36",1-walk*0.6,0.2);
+  else{
+    figure(650-walk*160,GY,"#3d3a36",1-walk*0.3);
+    stroke("#2b2118");strokeWeight(1);fill("#fff8e6");rect(626-walk*160,370,18,24);
+  }
+  stroke("#2b2118");strokeWeight(2);fill(255,248,230);rect(60,55,680,220,10);
+  noStroke();fill("#2b2118");textSize(16);textAlign(CENTER,CENTER);text(pages[page],80,65,640,200);
+  label("Page "+(page+1)+" of "+pages.length,400,height-9,13);
+  if(page>0)btn("Back",200,445,120,38,()=>page--);
+  if(page<pages.length-1)btn("Next",340,445,120,38,()=>page++);
+  btn("Main menu",480,445,120,38,()=>{state="menu";round=1;});
+}
+
+function draw(){
+  if(!dbg&&state!=="menu"&&state!=="how")update();
+  buttons=[];scenery();
+  if(state==="menu"){
+    // our home screen 
+    figure(160,GY,"#111a3a",1.4);figure(640,GY,"#3d3a36",1.4);figure(400,290,"#7a2431",1,0,true); // two characters + Hester with her A 
+    // our buttons using btn, incl hover state
+    label("The Scarlet Duel",400,80,52);
+    label("Dimmesdale vs. Chillingworth",400,125,18);
+    btn("Two players",310,310,180,40,()=>startGame(false));
+    btn("Play vs. computer",310,360,180,40,()=>startGame(true));
+    btn("How to play",310,440,180,40,()=>state="how");
+  }else if(state==="how"){ // states are screens
+    stroke("#2b2118");fill(255,248,230);rect(90,70,620,320,10);
+    noStroke();fill("#2b2118");textSize(15);textAlign(LEFT,TOP);
+    text("Each turn brings a quote. Red quotes take health away (90%). Green quotes give health (10%). The effect lands on whoever it hits.\n\nAim: drag and release (similar to Angry Birds). To target yourself, choose Aim at self and drag toward your rival.\n\n"+(hack.mobile?"Move: use your arrow pad below the game, even on your rival’s turn. Turn your device sideways for a bigger view.":"Move: Dimmesdale uses W A S D and Chillingworth uses the arrow keys to dodge each other.")+"\n\nRound 1: hit your rival (10) or score in his goal (15). Up and down move your goal. Ends at 5 minutes or half health.\n\nRound 2: There are no goals. You have to tap the incoming quote inside the box, then catapult it back.",115,85,570,300); // our how to play
+    btn("Back",340,420,120,40,()=>state="menu");
+  }else if(state==="end")drawEnd();
+  else{
+    drawGame();
+    if(state==="banner"){
+      fill(0,150);noStroke();rect(0,0,W,height);
+      label("Round 2: Catapult it back",400,190,34,"#fff");
+      label("Goals are gone. Both rivals get 20 health back.",400,235,16,"#fff"); // this 2nd level is way more challenging btw
+      btn("Begin",340,275,120,40,startRound2);
+    }
+  }
+  if(dbg)drawDebug();
+}
+
+// developer menu: shift + `
+function inGame(){if(["menu","how","end"].includes(state))startGame(cpu);}
+function forceCard(heal){inGame();card={heal,text:random(heal?HEAL:HARM)};ball=null;drag=null;wait=40;state="aim";}
+function forceWin(i){inGame();p[i].hp=100;p[1-i].hp=0;finish();}
+function setHp(n){inGame();p[0].hp=p[1].hp=n;}
+
+function drawDebug(){ // our hack/debug screen
+  buttons=[]; // blocks clicks on the screen underneath
+  noStroke();fill(15,20,30,235);rect(30,15,740,470,12);
+  label("Developer menu (paused)",400,38,20,"#fff");
+  const items=[
+    ["Main menu",()=>{state="menu";round=1;}],["How to play",()=>state="how"],
+    ["New 2-player",()=>startGame(false)],["New vs CPU",()=>startGame(true)],
+    ["Round 2 screen",()=>{inGame();state="banner";}],["Start round 2",()=>{inGame();startRound2();}],
+    ["Dimmesdale wins",()=>forceWin(0)],["Chillingworth wins",()=>forceWin(1)],
+    ["Healing quote",()=>forceCard(true)],["Wounding quote",()=>forceCard(false)],
+    ["Skip turn",()=>{inGame();beginTurn();}],["10s on clock",()=>{inGame();timeLeft=10000;}],
+    ["Full health",()=>setHp(100)],["Both at 10 health",()=>setHp(10)],
+    ["Add a goal",()=>{inGame();p[turn].goals++;}],["Reset clock",()=>{inGame();timeLeft=ROUND;}],
+    ["No damage",0,"god"],["One-hit KO",0,"ohko"],["Moon gravity",0,"moon"],["Show hitboxes",0,"boxes"],
+    ["Big heads",0,"heads"],["Freeze clock",0,"freeze"],
+    ["Mobile mode",()=>setMobile(!hack.mobile),"mobile"]];
+  if(secret)items.push(["Auto-aim",0,"auto"],["Disco sky",0,"disco"]);
+  items.forEach(([name,fn,key],n)=>{
+    btn(name,50+(n%4)*178,62+floor(n/4)*48,166,36,fn||(()=>{hack[key]=!hack[key];G=hack.moon?0.15:0.35;}),key&&hack[key]);
+  });
+  label(secret?"Secret hacks unlocked":"Something is hidden here. Whose kiss broke the spell?",400,412,14,"#ffd86b"); // a hint for those who somehow encounter our dev menu
+  btn("Close",340,435,120,36,()=>dbg=false);
+}
+function keyPressed(){
+  if(keyCode===192&&keyIsDown(SHIFT)){dbg=!dbg;drag=null;typed="";return false;} // if you type pearl in the dev menu two extra things appear
+  if(dbg&&key.length===1){
+    typed=(typed+key.toLowerCase()).slice(-5);
+    if(typed==="pearl"&&!secret){secret=true;sound(400,1600,0.6,"sine");}
+  } 
+}
+
+function aimVel(){
+  return createVector(drag.x-mouseX,drag.y-mouseY).mult(0.12).limit(17);
+}
+function mousePressed(){
+  initAudio(); 
+  for(const b of buttons)if(collidePointRect(mouseX,mouseY,b.x,b.y,b.w,b.h)){
+    sound(500,700,0.08);b.fn();buttons=[];return;
+  }
+  // touch shortcuts: five taps on the title, or on the hint inside the menu
+  if(!dbg&&state==="menu"&&collidePointRect(mouseX,mouseY,220,55,360,55)&&++titleTaps>=5){dbg=true;titleTaps=0;}
+  if(dbg&&collidePointRect(mouseX,mouseY,150,398,500,28)&&++hintTaps>=5)secret=true;
+  if(dbg||cpu&&turn===1)return;
+  if(state==="catch"){
+    const [x,y]=lobPos();
+    if(collidePointRect(x,y,launchX(turn)-45,285,90,90)&&collidePointRect(mouseX,mouseY,x-35,y-35,70,70)){
+      state="aim";sound(600,900,0.1);
+    }
+  }else if(state==="aim"&&mouseY>180&&mouseY<430)drag={x:mouseX,y:mouseY};
+}
+  
+function mouseReleased(){ // i probably have to make a secondary mobile class for this piece of code as right now maybe around 60%+ of the game works as intended
+  if(touches.length)return; // another finger is still down
+  if(state==="aim"&&drag){
+    let v=aimVel();drag=null;
+    if(hack.auto&&v.mag()>2){const i=self?turn:1-turn;v=createVector(solve(i,false,50).x,solve(i,false,50).y);}
+    if(v.mag()>2)launch(v.x,v.y);
+  }
+  
+}
+  
+</script>
+
+</body>
+</html>
+
+
