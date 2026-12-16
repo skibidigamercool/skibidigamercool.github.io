@@ -16,7 +16,8 @@ canvas{width:min(100vw,160vh)!important;height:auto!important;touch-action:none;
   
   //this code is a mess
 const W=800,H=500,GY=420,ROUND=300000;
-let G=0.35,dbg=false,secret=false,typed="",hack={};
+const NORMAL_GRAVITY=0.35,MOON_GRAVITY=0.06;
+let dbg=false,secret=false,typed="",hack={};
 const NAMES=["Dimmesdale","Chillingworth"];
   // our quotes ending depends on  who it is
 const HARM=[
@@ -33,11 +34,15 @@ const END=[
   //  the variables in general
 let state="menu",cpu=false,muted=false,p,turn,round,timeLeft,card,self,ball,drag,lob,wait,buttons=[],note="",pages,page,winner,endStart,osc;
 
-let cnv,titleTaps=0,hintTaps=0;
+let cnv,titleTaps=0,hintTaps=0,goalDrag=null,goalDragOffset=0,activeTouchPointer=null,inputX=0,inputY=0;
 function setup(){
   cnv=createCanvas(W,H);textFont("Georgia");
-  // device detection, mmobile devices get our WIP mobile mode, but I need to fix the function specifically for dragging and tapping the ball and whatnot
-  setMobile(/android|iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1));
+  const isIPad = !!(navigator.userAgent.match(/(iPad)/) || (navigator.platform === "MacIntel" && typeof navigator.standalone !== "undefined"));
+  setMobile(isIPad||/android|iphone|ipod/i.test(navigator.userAgent)||navigator.maxTouchPoints>0||matchMedia("(pointer: coarse)").matches);
+  cnv.elt.addEventListener("pointerdown",handleTouchDown,{passive:false});
+  cnv.elt.addEventListener("pointermove",handleTouchMove,{passive:false});
+  cnv.elt.addEventListener("pointerup",handleTouchUp,{passive:false});
+  cnv.elt.addEventListener("pointercancel",handleTouchUp,{passive:false});
 
 }
 function setMobile(on){
@@ -116,7 +121,8 @@ function launch(vx,vy){
 }
 function solve(i,goal,T){
   const tx=goal?goalX(i)+30:bodyX(i),ty=goal?p[i].gy+45:365;
-  return {x:(tx-launchX(turn))/T,y:(ty-330-G*T*(T+1)/2)/T};
+  const gravity=hack.moon?MOON_GRAVITY:NORMAL_GRAVITY;
+  return {x:(tx-launchX(turn))/T,y:(ty-330-gravity*T*(T+1)/2)/T};
 }
   // the built in algorithm does it here
 function cpuAct(){
@@ -167,7 +173,7 @@ function update(){
       if(random()<0.8){state="aim";wait=30;}else{apply(turn,15);resolve();}
     }else if(lob>1.25){apply(turn,15);resolve();}
   }else if(state==="fly"){
-    ball.vy+=G;ball.x+=ball.vx;ball.y+=ball.vy;
+    ball.vy+=hack.moon?MOON_GRAVITY:NORMAL_GRAVITY;ball.x+=ball.vx;ball.y+=ball.vy;
     ball.trail.push([ball.x,ball.y]);if(ball.trail.length>14)ball.trail.shift();
     for(let i=0;i<2;i++){
       if(round===1&&collidePointRect(ball.x,ball.y,goalX(i),p[i].gy,60,90)){
@@ -256,11 +262,11 @@ function drawGame(){
     orb(launchX(turn),330);
     btn("Aim at rival",250,440,130,40,()=>self=false,!self);
     btn("Aim at self",390,440,130,40,()=>self=true,self);
-    label(self?"Drag toward your rival to lob it back onto yourself":"Drag away from your target, then release",400,190,14);
+    label(hack.auto?"Drag to launch an automatic shot":self?"Drag toward your rival to lob it back onto yourself":"Drag away from your target, then release",400,190,14);
     if(drag){
-      const v=aimVel();let x=launchX(turn),y=330,vy=v.y;
+      const v=hack.auto?solve(self?turn:1-turn,false,50):aimVel();let x=launchX(turn),y=330,vy=v.y;
       noStroke();fill(255);
-      for(let i=1;i<=30;i++){vy+=G;x+=v.x;y+=vy;if(i%3===0)circle(x,y,6);}
+      for(let i=1;i<=30;i++){vy+=hack.moon?MOON_GRAVITY:NORMAL_GRAVITY;x+=v.x;y+=vy;if(i%3===0)circle(x,y,6);}
     }
   }
   if(state==="catch"){
@@ -316,7 +322,7 @@ function draw(){
   }else if(state==="how"){ // states are screens
     stroke("#2b2118");fill(255,248,230);rect(90,70,620,320,10);
     noStroke();fill("#2b2118");textSize(15);textAlign(LEFT,TOP);
-    text("Each turn brings a quote. Red quotes take health away (90%). Green quotes give health (10%). The effect lands on whoever it hits.\n\nAim: drag and release (similar to Angry Birds). To target yourself, choose Aim at self and drag toward your rival.\n\n"+(hack.mobile?"Move: use your arrow pad below the game, even on your rival’s turn. Turn your device sideways for a bigger view.":"Move: Dimmesdale uses W A S D and Chillingworth uses the arrow keys to dodge each other.")+"\n\nRound 1: hit your rival (10) or score in his goal (15). Up and down move your goal. Ends at 5 minutes or half health.\n\nRound 2: There are no goals. You have to tap the incoming quote inside the box, then catapult it back.",115,85,570,300); // our how to play
+    text("Each turn brings a quote. Red quotes take health away (90%). Green quotes give health (10%). The effect lands on whoever it hits.\n\nAim: drag and release (similar to Angry Birds). To target yourself, choose Aim at self and drag toward your rival.\n\n"+(hack.mobile?"Move: use your arrow pad below the game, even on your rival’s turn. You can also drag your goal. Turn your device sideways for a bigger view.":"Move: Dimmesdale uses W A S D and Chillingworth uses the arrow keys to dodge each other. Drag your goal up or down.")+"\n\nRound 1: hit your rival (10) or score in his goal (15). Ends at 5 minutes or half health.\n\nRound 2: There are no goals. Tap the incoming quote inside the box to catch it, then catapult it back.",115,85,570,300); // our how to play
     btn("Back",340,420,120,40,()=>state="menu");
   }else if(state==="end")drawEnd();
   else{
@@ -355,7 +361,7 @@ function drawDebug(){ // our hack/debug screen
     ["Mobile mode",()=>setMobile(!hack.mobile),"mobile"]];
   if(secret)items.push(["Auto-aim",0,"auto"],["Disco sky",0,"disco"]);
   items.forEach(([name,fn,key],n)=>{
-    btn(name,50+(n%4)*178,62+floor(n/4)*48,166,36,fn||(()=>{hack[key]=!hack[key];G=hack.moon?0.15:0.35;}),key&&hack[key]);
+    btn(name,50+(n%4)*178,62+floor(n/4)*48,166,36,fn||(()=>{hack[key]=!hack[key];}),key&&hack[key]);
   });
   label(secret?"Secret hacks unlocked":"Something is hidden here. Whose kiss broke the spell?",400,412,14,"#ffd86b"); // a hint for those who somehow encounter our dev menu
   btn("Close",340,435,120,36,()=>dbg=false);
@@ -369,33 +375,75 @@ function keyPressed(){
 }
 
 function aimVel(){
-  return createVector(drag.x-mouseX,drag.y-mouseY).mult(0.12).limit(17);
+  return createVector(drag.x-inputX,drag.y-inputY).mult(0.12).limit(17);
 }
-function mousePressed(){
+function inputPosition(event){
+  const bounds=cnv.elt.getBoundingClientRect();
+  return {
+    x:constrain((event.clientX-bounds.left)*W/bounds.width,0,W),
+    y:constrain((event.clientY-bounds.top)*height/bounds.height,0,height)
+  };
+}
+function handlePress(x,y){
+  inputX=x;inputY=y;
   initAudio(); 
-  for(const b of buttons)if(collidePointRect(mouseX,mouseY,b.x,b.y,b.w,b.h)){
+  for(const b of buttons)if(collidePointRect(x,y,b.x,b.y,b.w,b.h)){
     sound(500,700,0.08);b.fn();buttons=[];return;
   }
   // touch shortcuts: five taps on the title, or on the hint inside the menu
-  if(!dbg&&state==="menu"&&collidePointRect(mouseX,mouseY,220,55,360,55)&&++titleTaps>=5){dbg=true;titleTaps=0;}
-  if(dbg&&collidePointRect(mouseX,mouseY,150,398,500,28)&&++hintTaps>=5)secret=true;
+  if(!dbg&&state==="menu"&&collidePointRect(x,y,220,55,360,55)&&++titleTaps>=5){dbg=true;titleTaps=0;}
+  if(dbg&&collidePointRect(x,y,150,398,500,28)&&++hintTaps>=5)secret=true;
   if(dbg||cpu&&turn===1)return;
+  if(round===1&&state==="aim"){
+    const goal=p.findIndex((q,i)=>collidePointRect(x,y,goalX(i)-12,q.gy-12,84,114));
+    if(goal!==-1){goalDrag=goal;goalDragOffset=y-p[goal].gy;return;}
+  }
   if(state==="catch"){
     const [x,y]=lobPos();
-    if(collidePointRect(x,y,launchX(turn)-45,285,90,90)&&collidePointRect(mouseX,mouseY,x-35,y-35,70,70)){
+    if(collidePointRect(x,y,launchX(turn)-45,285,90,90)&&collidePointRect(inputX,inputY,x-35,y-35,70,70)){
       state="aim";sound(600,900,0.1);
     }
-  }else if(state==="aim"&&mouseY>180&&mouseY<430)drag={x:mouseX,y:mouseY};
+  }else if(state==="aim"&&y>180&&y<430)drag={x,y};
 }
-  
-function mouseReleased(){ // i probably have to make a secondary mobile class for this piece of code as right now maybe around 60%+ of the game works as intended
-  if(touches.length)return; // another finger is still down
+function handleMove(x,y){
+  inputX=x;inputY=y;
+  if(goalDrag!==null&&round===1)p[goalDrag].gy=constrain(y-goalDragOffset,180,320);
+}
+function handleRelease(x,y){
+  inputX=x;inputY=y;
+  if(goalDrag!==null){goalDrag=null;return;}
   if(state==="aim"&&drag){
     let v=aimVel();drag=null;
-    if(hack.auto&&v.mag()>2){const i=self?turn:1-turn;v=createVector(solve(i,false,50).x,solve(i,false,50).y);}
-    if(v.mag()>2)launch(v.x,v.y);
+    if(hack.auto){
+      const target=self?turn:1-turn;
+      v=solve(target,false,50);
+      launch(v.x,v.y);
+    }else if(v.mag()>2)launch(v.x,v.y);
   }
-  
+}
+function mousePressed(){handlePress(mouseX,mouseY);}
+function mouseDragged(){handleMove(mouseX,mouseY);}
+function mouseReleased(){handleRelease(mouseX,mouseY);}
+function handleTouchDown(event){
+  if(event.pointerType==="mouse")return;
+  event.preventDefault();
+  if(activeTouchPointer!==null)return;
+  activeTouchPointer=event.pointerId;
+  cnv.elt.setPointerCapture(event.pointerId);
+  const pos=inputPosition(event);handlePress(pos.x,pos.y);
+}
+function handleTouchMove(event){
+  if(event.pointerType==="mouse")return;
+  event.preventDefault();
+  if(event.pointerId!==activeTouchPointer)return;
+  const pos=inputPosition(event);handleMove(pos.x,pos.y);
+}
+function handleTouchUp(event){
+  if(event.pointerType==="mouse")return;
+  event.preventDefault();
+  if(event.pointerId!==activeTouchPointer)return;
+  const pos=inputPosition(event);handleRelease(pos.x,pos.y);
+  activeTouchPointer=null;
 }
   
 </script>
